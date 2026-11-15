@@ -1,0 +1,12 @@
+services:
+  deepseek2api:
+    build: .
+    ports:
+      - "5001:5001"
+    volumes:
+      - ./config.json:/app/config.json:ro
+      - ${DS_APP_SESSION:-$HOME/.deepseek_android_session.json}:/root/.deepseek_android_session.json:ro
+    environment:
+      DS2API_CONFIG: /app/config.json
+      DS_APP_SESSION: /root/.deepseek_android_session.json
+    restart: unless-stopped

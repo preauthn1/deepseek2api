@@ -1,0 +1,6 @@
+{
+  "keys": ["replace-with-a-long-random-client-key"],
+  "accounts": [
+    {"email": "operator@example.com", "token": "paste-your-own-session-token-here"}
+  ]
+}

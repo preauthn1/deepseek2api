@@ -1,6 +1,6 @@
 # DeepSeek2API
 
-![DeepSeek2API hero](readme/assets/hero.svg)
+![DeepSeek2API hero](readme/assets/hero.png)
 
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-compatible-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)

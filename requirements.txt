@@ -1,6 +1,6 @@
+# Android-protocol stack (ds_openai.py / deepseek_client)
 fastapi
 uvicorn
-curl_cffi
-transformers
+httpx[http2]
+cryptography
 wasmtime
-jinja2

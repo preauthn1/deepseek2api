@@ -1,2 +1,25 @@
 *.bak
 config.json
+# --- local secrets / generated data (never commit) ---
+.env
+*.log
+accounts*.jsonl
+accounts*.json
+config.json.bak*
+.ds_password
+.deepseek_android_session.json
+cloud_mail_accounts.json
+device_profile.json
+oauth.json
+upstream*.json
+socks_list.txt
+good_hosts*.json
+mailsink.db
+livesplit*.json
+REPORT-*.md
+PIPELINE.md
+admin.html
+admin_template.html
+.venv/
+__pycache__/
+*.pyc

@@ -11,7 +11,7 @@ from typing import Any, Iterator
 import httpx
 
 from .crypto import ENCRYPTED_ENDPOINTS, encrypt_request_body
-from .pow_solver import build_pow_response_header
+from .pow_solver import build_guest_pow_response_header, build_pow_response_header
 
 BASE_URL = "https://chat.deepseek.com"
 FILES_BASE_URL = "https://files.deepseeksvc.com"
@@ -22,6 +22,16 @@ POW_ENDPOINTS = frozenset({
     "/api/v0/chat/regenerate",
     "/api/v0/chat/continue",
     "/api/v0/call/start",
+})
+
+GUEST_POW_ENDPOINTS = frozenset({
+    "/api/v0/users/register",
+    "/api/v0/users/register_by_mobile",
+    "/api/v0/users/login_by_mobile_sms",
+    "/api/v0/users/oauth/google/login",
+    "/api/v0/users/create_sms_verification_code",
+    "/api/v0/users/create_email_verification_code",
+    "/api/v0/users/mfa/create_verification_code",
 })
 
 
@@ -259,6 +269,242 @@ class DeepSeekClient:
             auth=False,
         )
         return biz["guest_challenge"]
+
+    # ── Auth & Account (/api/v0/users/*) ─────────────────────────────────
+
+    def login_email(self, email: str, password: str, *, credential_id: str | None = None) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "email": email,
+            "password": password,
+            "device_id": self.device_id,
+            "os": "android",
+        }
+        if credential_id is not None:
+            payload["credential_id"] = credential_id
+        biz = self._request("POST", "/api/v0/users/login", json_body=payload, auth=False)
+        user = biz.get("user") if isinstance(biz, dict) else None
+        if isinstance(user, dict) and user.get("token"):
+            self.token = user["token"]
+            self.user_info = user
+        return biz
+
+    def login_phone(
+        self, mobile: str, password: str, *, area_code: str = "+86", credential_id: str | None = None
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "mobile": mobile,
+            "area_code": area_code,
+            "password": password,
+            "device_id": self.device_id,
+            "os": "android",
+        }
+        if credential_id is not None:
+            payload["credential_id"] = credential_id
+        biz = self._request("POST", "/api/v0/users/login", json_body=payload, auth=False)
+        user = biz.get("user") if isinstance(biz, dict) else None
+        if isinstance(user, dict) and user.get("token"):
+            self.token = user["token"]
+            self.user_info = user
+        return biz
+
+    def login_by_mobile_sms(
+        self, mobile_number: str, sms_verification_code: str, *, area_code: str = "+86", guest_pow_header: str | None = None
+    ) -> dict[str, Any]:
+        hdrs = {"X-DS-Guest-Pow-Response": guest_pow_header} if guest_pow_header else None
+        biz = self._request(
+            "POST",
+            "/api/v0/users/login_by_mobile_sms",
+            json_body={
+                "mobile_number": mobile_number,
+                "sms_verification_code": sms_verification_code,
+                "area_code": area_code,
+                "device_id": self.device_id,
+                "os": "android",
+            },
+            headers=hdrs,
+            auth=False,
+        )
+        user = biz.get("user") if isinstance(biz, dict) else None
+        if isinstance(user, dict) and user.get("token"):
+            self.token = user["token"]
+            self.user_info = user
+        return biz
+
+    def create_email_verification_code(
+        self,
+        email: str,
+        *,
+        scenario: str = "register",
+        hcaptcha_token: str = "",
+        shumei_verification: dict[str, str] | None = None,
+        turnstile_token: str | None = None,
+        guest_pow_header: str | None = None,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "email": email,
+            "locale": self.locale,
+            "shumei_verification": shumei_verification or {"region": "US", "rid": ""},
+            "hcaptcha_token": hcaptcha_token,
+            "device_id": self.device_id,
+            "scenario": scenario,
+        }
+        if turnstile_token is not None:
+            payload["turnstile_token"] = turnstile_token
+        hdrs = {"X-DS-Guest-Pow-Response": guest_pow_header} if guest_pow_header else None
+        return self._request("POST", "/api/v0/users/create_email_verification_code", json_body=payload, headers=hdrs, auth=False)
+
+    def check_email_code(self, email: str, email_verification_code: str) -> Any:
+        return self._request(
+            "POST",
+            "/api/v0/users/check_email_code",
+            json_body={"email": email, "email_verification_code": email_verification_code},
+            auth=False,
+        )
+
+    def register_email(
+        self, email: str, password: str, email_verification_code: str, *, region: str = "US", guest_pow_header: str | None = None
+    ) -> dict[str, Any]:
+        hdrs = {"X-DS-Guest-Pow-Response": guest_pow_header} if guest_pow_header else None
+        biz = self._request(
+            "POST",
+            "/api/v0/users/register",
+            json_body={
+                "region": region,
+                "locale": self.locale,
+                "os": "android",
+                "device_id": self.device_id,
+                "payload": {
+                    "email": email,
+                    "email_verification_code": email_verification_code,
+                    "password": password,
+                },
+            },
+            headers=hdrs,
+            auth=False,
+        )
+        user = biz.get("user") if isinstance(biz, dict) else None
+        if isinstance(user, dict) and user.get("token"):
+            self.token = user["token"]
+            self.user_info = user
+        return biz
+
+    def register_email_web(
+        self, email: str, password: str, email_verification_code: str, *, region: str = "US", guest_pow_header: str | None = None
+    ) -> dict[str, Any]:
+        """网页注册协议：与 register_email 相同，但绑定 os=web，适配网页发码产生的设备会话。"""
+        hdrs = {"X-DS-Guest-Pow-Response": guest_pow_header} if guest_pow_header else {}
+        hdrs.update({
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36",
+            "x-client-platform": "web",
+            "x-client-version": "1.0.0",
+            "x-app-version": "20241129.1",
+            "Origin": "https://chat.deepseek.com",
+            "Referer": "https://chat.deepseek.com/sign_up",
+        })
+        biz = self._request(
+            "POST", "/api/v0/users/register",
+            json_body={"region": region, "locale": self.locale, "os": "web", "device_id": self.device_id,
+                       "payload": {"email": email, "email_verification_code": email_verification_code,
+                                   "password": password}},
+            headers=hdrs, auth=False,
+        )
+        user = biz.get("user") if isinstance(biz, dict) else None
+        if isinstance(user, dict) and user.get("token"):
+            self.token = user["token"]
+            self.user_info = user
+        return biz
+
+    def email_reset_password(self, email: str, password: str, email_verification_code: str) -> Any:
+        return self._request(
+            "POST",
+            "/api/v0/users/email_reset_password",
+            json_body={
+                "email": email,
+                "password": password,
+                "email_verification_code": email_verification_code,
+            },
+            auth=False,
+        )
+
+    def current_user(self) -> dict[str, Any]:
+        return self._request("GET", "/api/v0/users/current")
+
+    def user_settings(self) -> dict[str, Any]:
+        return self._request("GET", "/api/v0/users/settings")
+
+    def update_user_settings(self, *, training_allowed: bool) -> Any:
+        return self._request("POST", "/api/v0/users/update_settings", json_body={"training_allowed": training_allowed})
+
+    def list_auth_tokens(self) -> dict[str, Any]:
+        return self._request("GET", "/api/v0/users/auth_token/list")
+
+    def revoke_auth_token(self, token_id: str) -> Any:
+        return self._request("POST", "/api/v0/users/auth_token/revoke", json_body={"token_id": token_id})
+
+    def check_device(self, device_model: str = "Pixel 8") -> dict[str, Any]:
+        return self._request(
+            "POST",
+            "/api/v0/users/auth_token/check_device",
+            json_body={"device_model": device_model, "device_id": self.device_id},
+        )
+
+    def get_birthday(self) -> dict[str, Any]:
+        return self._request("GET", "/api/v0/users/get_birthday")
+
+    def set_birthday(self, year: int, month: int, *, gate_type: str | None = None) -> dict[str, Any]:
+        body: dict[str, Any] = {"year": year, "month": month}
+        if gate_type is not None:
+            body["gate_type"] = gate_type
+        return self._request("POST", "/api/v0/users/set_birthday", json_body=body)
+
+    def logout(self) -> Any:
+        res = self._request("POST", "/api/v0/users/logout", json_body={})
+        self.token = None
+        return res
+
+    def logout_all_sessions(self) -> Any:
+        res = self._request("POST", "/api/v0/users/logout_all_sessions", json_body={})
+        self.token = None
+        return res
+
+    def unregister(self) -> Any:
+        return self._request("POST", "/api/v0/users/unregister", json_body={})
+
+    # ── MFA ──────────────────────────────────────────────────────────────
+
+    def mfa_create_verification_code(self, mfa_session_id: str, **kwargs: Any) -> Any:
+        body = {"mfa_session_id": mfa_session_id, "shumei_device_id": self.shumei_device_id, **kwargs}
+        return self._request("POST", "/api/v0/users/mfa/create_verification_code", json_body=body, auth=False)
+
+    def mfa_check_verification_code(self, mfa_session_id: str, verification_code: str) -> Any:
+        return self._request(
+            "POST",
+            "/api/v0/users/mfa/check_verification_code",
+            json_body={"mfa_session_id": mfa_session_id, "verification_code": verification_code},
+            auth=False,
+        )
+
+    def mfa_verify_signature(self, mfa_session_id: str, mfa_signature: str) -> Any:
+        return self._request(
+            "POST",
+            "/api/v0/users/mfa/verify_signature",
+            json_body={"mfa_session_id": mfa_session_id, "mfa_signature": mfa_signature},
+            auth=False,
+        )
+
+    def mfa_trusted_device_register(self, mfa_ticket: str, mfa_public_key: str, mfa_algorithm: str = "EC") -> Any:
+        return self._request(
+            "POST",
+            "/api/v0/users/mfa/trusted_device/register",
+            json_body={"mfa_ticket": mfa_ticket, "mfa_public_key": mfa_public_key, "mfa_algorithm": mfa_algorithm},
+        )
+
+    def mfa_trusted_device_verify(self, mfa_ticket: str, mfa_signature: str) -> Any:
+        return self._request(
+            "POST",
+            "/api/v0/users/mfa/trusted_device/verify",
+            json_body={"mfa_ticket": mfa_ticket, "mfa_signature": mfa_signature},
+        )
 
     # ── Chat Sessions (/api/v0/chat_session/*) ───────────────────────────
 
